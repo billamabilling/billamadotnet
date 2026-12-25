@@ -8,7 +8,9 @@ import {
   Bird,
   ArrowRight,
   Sparkles,
-  Cpu
+  Cpu,
+  Shield,
+  ExternalLink
 } from "lucide-react";
 import Link from "next/link";
 
@@ -106,6 +108,23 @@ const PROJECTS: EcosystemProject[] = [
       "Interactive bounding-box incident review & model fine-tuning dataset export",
     ],
   },
+  {
+    id: "eluvix-sovereign-stack",
+    name: "Eluvix Sovereign Stack",
+    tagline: "Personal AI, Sovereign Router & Linux 6.12 LTS Appliance",
+    description: "The flagship open-source sovereign AI stack unifying Eluvix Personal AI (eluvix.com/eluvix), Eluvix Router (eluvix.com/router), and EluvixOS (eluvix.com/os) — clearing optional cloud usage and marketplace packs through Billama 4.1.",
+    icon: Shield,
+    badge: "Sovereign AI Stack",
+    badgeColor: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
+    billamaRole: "Billama 4.1 App Entitlements, Config Marketplace & Router-Core Synergy",
+    features: [
+      "Eluvix Personal AI (eluvix.com/eluvix) with strict local-only privacy ceiling",
+      "Eluvix Router (eluvix.com/router) L7 gateway & Visual Node Routing Editor",
+      "EluvixOS (eluvix.com/os) converged Linux 6.12 LTS security appliance",
+      "Shared ETTC, PrefixRadixTree & modality classifiers backported to Billama",
+    ],
+    link: "https://eluvix.com",
+  },
 ];
 
 export default function EcosystemShowcase() {
@@ -125,7 +144,7 @@ export default function EcosystemShowcase() {
             </span>
           </h2>
           <p className="mt-4 text-slate-400 text-base sm:text-lg">
-            Five production ventures utilize Billama as their central billing clearinghouse, subscription engine, and high-performance AI inference backbone.
+            Five production ventures and the Eluvix Sovereign Stack utilize Billama as their central billing clearinghouse, subscription engine, and high-performance AI inference backbone.
           </p>
         </div>
 
@@ -178,7 +197,19 @@ export default function EcosystemShowcase() {
                 </div>
 
                 <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-400">Integrated via</span>
+                  {project.link ? (
+                    <a
+                      href={project.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 transition-colors"
+                    >
+                      <span>{project.link.replace(/^https?:\/\//, "")}</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  ) : (
+                    <span className="text-slate-400">Integrated via</span>
+                  )}
                   <code className="text-cyan-300 bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/30">
                     @billama/sdk
                   </code>
