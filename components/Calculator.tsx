@@ -11,7 +11,9 @@ import {
   Sparkles, 
   Zap, 
   Check, 
-  DollarSign 
+  DollarSign,
+  Server,
+  RotateCcw
 } from "lucide-react";
 import { trackMarketingCta, trackCalculatorEngagement } from "@/lib/snowcat/tracker";
 
@@ -47,8 +49,61 @@ const PROVIDER_GPUS: ProviderGpu[] = [
   { id: "8x-h100", name: "8x NVIDIA H100 SXM5", vram: "640 GB HBM3", hourlyBlended: 16.20 },
 ];
 
+export const TCO_DEFAULTS = {
+  nodeCount: 3,
+  socketsPerNode: 2,
+  eluvixPerNodeAnnual: 249,
+  firewallSupportAnnual: 1069,
+  hypervisorPbsPerSocketAnnual: 720,
+  backupStorageSupportAnnual: 1452,
+} as const;
+
+export function calculateClusterTco(params: {
+  nodeCount: number;
+  socketsPerNode: number;
+  eluvixPerNodeAnnual?: number;
+  firewallSupportAnnual: number;
+  hypervisorPbsPerSocketAnnual: number;
+  backupStorageSupportAnnual: number;
+}) {
+  const nodeCount = Math.max(1, Math.floor(Number.isFinite(params.nodeCount) ? params.nodeCount : TCO_DEFAULTS.nodeCount));
+  const socketsPerNode = Math.max(1, Math.floor(Number.isFinite(params.socketsPerNode) ? params.socketsPerNode : TCO_DEFAULTS.socketsPerNode));
+  const eluvixPerNodeAnnual = Math.max(0, Number.isFinite(params.eluvixPerNodeAnnual ?? NaN) ? (params.eluvixPerNodeAnnual as number) : TCO_DEFAULTS.eluvixPerNodeAnnual);
+  const firewallSupportAnnual = Math.max(0, Number.isFinite(params.firewallSupportAnnual) ? params.firewallSupportAnnual : 0);
+  const hypervisorPbsPerSocketAnnual = Math.max(0, Number.isFinite(params.hypervisorPbsPerSocketAnnual) ? params.hypervisorPbsPerSocketAnnual : 0);
+  const backupStorageSupportAnnual = Math.max(0, Number.isFinite(params.backupStorageSupportAnnual) ? params.backupStorageSupportAnnual : 0);
+
+  const totalSockets = nodeCount * socketsPerNode;
+  const eluvixAnnual = nodeCount * eluvixPerNodeAnnual;
+  const baselineHypervisorAnnual = totalSockets * hypervisorPbsPerSocketAnnual;
+  const baselineTotalAnnual = firewallSupportAnnual + baselineHypervisorAnnual + backupStorageSupportAnnual;
+  const rawDelta = baselineTotalAnnual - eluvixAnnual;
+  const annualSavingsDollars = Math.max(0, rawDelta);
+  const baselineAdvantageDollars = rawDelta < 0 ? Math.abs(rawDelta) : 0;
+  const annualSavingsPercent =
+    baselineTotalAnnual > 0 && rawDelta > 0
+      ? Math.round((rawDelta / baselineTotalAnnual) * 100)
+      : 0;
+  const threeYearSavingsDollars = annualSavingsDollars * 3;
+
+  return {
+    nodeCount,
+    socketsPerNode,
+    totalSockets,
+    eluvixAnnual,
+    firewallSupportAnnual,
+    baselineHypervisorAnnual,
+    backupStorageSupportAnnual,
+    baselineTotalAnnual,
+    annualSavingsDollars,
+    baselineAdvantageDollars,
+    annualSavingsPercent,
+    threeYearSavingsDollars,
+  };
+}
+
 export default function Calculator() {
-  const [mode, setMode] = useState<"buyer" | "provider">("buyer");
+  const [mode, setMode] = useState<"buyer" | "provider" | "tco">("buyer");
 
   // Buyer state
   const [selectedModelId, setSelectedModelId] = useState<string>("llama-70b");
@@ -58,6 +113,13 @@ export default function Calculator() {
   const [selectedGpuId, setSelectedGpuId] = useState<string>("rtx-4090");
   const [hoursPerDay, setHoursPerDay] = useState<number>(18);
   const [unitCount, setUnitCount] = useState<number>(2);
+
+  // 3-Node Cluster Annual TCO state
+  const [tcoNodeCount, setTcoNodeCount] = useState<number>(TCO_DEFAULTS.nodeCount);
+  const [tcoSocketsPerNode, setTcoSocketsPerNode] = useState<number>(TCO_DEFAULTS.socketsPerNode);
+  const [tcoFirewallAnnual, setTcoFirewallAnnual] = useState<number>(TCO_DEFAULTS.firewallSupportAnnual);
+  const [tcoHypervisorPerSocket, setTcoHypervisorPerSocket] = useState<number>(TCO_DEFAULTS.hypervisorPbsPerSocketAnnual);
+  const [tcoBackupStorageAnnual, setTcoBackupStorageAnnual] = useState<number>(TCO_DEFAULTS.backupStorageSupportAnnual);
 
   // Buyer Calculations
   const currentModel = BUYER_MODELS.find(m => m.id === selectedModelId) || BUYER_MODELS[0];
@@ -71,6 +133,23 @@ export default function Calculator() {
   const daysInMonth = 30.5;
   const providerGrossMonthly = currentGpu.hourlyBlended * hoursPerDay * daysInMonth * unitCount;
   const providerNetMonthly = providerGrossMonthly * 0.82; // 82% take home
+
+  // TCO Calculations
+  const tco = calculateClusterTco({
+    nodeCount: tcoNodeCount,
+    socketsPerNode: tcoSocketsPerNode,
+    firewallSupportAnnual: tcoFirewallAnnual,
+    hypervisorPbsPerSocketAnnual: tcoHypervisorPerSocket,
+    backupStorageSupportAnnual: tcoBackupStorageAnnual,
+  });
+
+  const resetTcoDefaults = () => {
+    setTcoNodeCount(TCO_DEFAULTS.nodeCount);
+    setTcoSocketsPerNode(TCO_DEFAULTS.socketsPerNode);
+    setTcoFirewallAnnual(TCO_DEFAULTS.firewallSupportAnnual);
+    setTcoHypervisorPerSocket(TCO_DEFAULTS.hypervisorPbsPerSocketAnnual);
+    setTcoBackupStorageAnnual(TCO_DEFAULTS.backupStorageSupportAnnual);
+  };
 
   return (
     <section id="calculator" className="py-20 md:py-32 relative">
@@ -89,13 +168,13 @@ export default function Calculator() {
           </p>
 
           {/* Mode Switcher */}
-          <div className="mt-8 inline-flex p-1.5 rounded-xl bg-slate-900 border border-slate-800">
+          <div className="mt-8 inline-flex flex-wrap justify-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800">
             <button
               onClick={() => {
                 setMode("buyer");
                 trackMarketingCta({ ctaName: "Compute Buyer Mode", location: "calculator_toggle", ctaType: "calculator" });
               }}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+              className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                 mode === "buyer"
                   ? "bg-cyan-500 text-slate-950 shadow-md font-bold"
                   : "text-slate-400 hover:text-white"
@@ -109,7 +188,7 @@ export default function Calculator() {
                 setMode("provider");
                 trackMarketingCta({ ctaName: "GPU Provider Mode", location: "calculator_toggle", ctaType: "calculator" });
               }}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+              className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                 mode === "provider"
                   ? "bg-indigo-500 text-white shadow-md font-bold"
                   : "text-slate-400 hover:text-white"
@@ -117,6 +196,20 @@ export default function Calculator() {
             >
               <Cpu className="w-4 h-4" />
               <span>For GPU Providers (Hardware Owners)</span>
+            </button>
+            <button
+              onClick={() => {
+                setMode("tco");
+                trackMarketingCta({ ctaName: "3-Node Cluster Annual TCO", location: "calculator_toggle", ctaType: "calculator" });
+              }}
+              className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                mode === "tco"
+                  ? "bg-emerald-500 text-slate-950 shadow-md font-bold"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Server className="w-4 h-4" />
+              <span>3-Node Cluster Annual TCO</span>
             </button>
           </div>
         </div>
@@ -419,6 +512,276 @@ export default function Calculator() {
                     <span>Install Node Agent &amp; Connect</span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Mode 3: 3-Node Cluster Annual TCO Comparison */}
+        {mode === "tco" && (
+          <div className="max-w-5xl mx-auto glass-panel p-6 sm:p-10 rounded-3xl border border-slate-800 bg-[#0a0f1c]/95">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-6 border-b border-slate-800">
+              <div>
+                <h3 className="text-xl sm:text-2xl font-bold text-white">
+                  3-Node Cluster Annual TCO Comparison
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400 mt-1">
+                  Compare EluvixOS Business against an OPNsense + Proxmox VE + PBS baseline. Every baseline line item is editable so you can plug in your own vendor quotes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={resetTcoDefaults}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-mono text-slate-300 transition-colors self-start sm:self-center shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Defaults</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Editable Inputs */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+                    <div className="flex justify-between items-center mb-2">
+                      <label htmlFor="tco-node-count" className="text-xs font-mono uppercase text-slate-300">
+                        Cluster Nodes
+                      </label>
+                      <span className="text-sm font-mono font-bold text-emerald-400">
+                        {tco.nodeCount} {tco.nodeCount === 1 ? "node" : "nodes"}
+                      </span>
+                    </div>
+                    <input
+                      id="tco-node-count"
+                      type="range"
+                      min="1"
+                      max="16"
+                      step="1"
+                      value={tco.nodeCount}
+                      onChange={(e) => setTcoNodeCount(Number(e.target.value))}
+                      onPointerUp={() => {
+                        trackCalculatorEngagement({
+                          mode: "tco",
+                          selectedId: `eluvix-business-${tco.nodeCount}n`,
+                          volume: tco.nodeCount,
+                          estimatedCost: tco.eluvixAnnual,
+                          savingsOrYield: tco.annualSavingsDollars,
+                        });
+                      }}
+                      className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-400"
+                    />
+                    <div className="text-[11px] font-mono text-slate-500 mt-1.5">
+                      EluvixOS Business: ${TCO_DEFAULTS.eluvixPerNodeAnnual}/node/yr
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+                    <div className="flex justify-between items-center mb-2">
+                      <label htmlFor="tco-sockets-per-node" className="text-xs font-mono uppercase text-slate-300">
+                        CPU Sockets / Node
+                      </label>
+                      <span className="text-sm font-mono font-bold text-slate-200">
+                        {tco.totalSockets} total sockets
+                      </span>
+                    </div>
+                    <input
+                      id="tco-sockets-per-node"
+                      type="range"
+                      min="1"
+                      max="4"
+                      step="1"
+                      value={tco.socketsPerNode}
+                      onChange={(e) => setTcoSocketsPerNode(Number(e.target.value))}
+                      className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                    />
+                    <div className="text-[11px] font-mono text-slate-500 mt-1.5">
+                      Baseline hypervisor/PBS bills per socket
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-slate-900/40 border border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono uppercase tracking-wider text-slate-300">
+                      OPNsense + Proxmox VE + PBS Baseline (Editable Quotes)
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300">
+                      Editable Estimate
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <label htmlFor="tco-firewall-annual" className="text-xs text-slate-300">
+                      <span className="font-semibold block">Firewall support (OPNsense)</span>
+                      <span className="text-[11px] text-slate-500">Annual business support estimate (cluster flat)</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs font-mono">$</span>
+                      <input
+                        id="tco-firewall-annual"
+                        type="number"
+                        min="0"
+                        step="50"
+                        value={tcoFirewallAnnual}
+                        onChange={(e) => setTcoFirewallAnnual(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full pl-7 pr-12 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-sm font-mono text-white"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-[11px] font-mono">/yr</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <label htmlFor="tco-hypervisor-socket" className="text-xs text-slate-300">
+                      <span className="font-semibold block">Hypervisor / PBS per-socket</span>
+                      <span className="text-[11px] text-slate-500">Proxmox VE + PBS estimate × {tco.totalSockets} sockets</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs font-mono">$</span>
+                      <input
+                        id="tco-hypervisor-socket"
+                        type="number"
+                        min="0"
+                        step="20"
+                        value={tcoHypervisorPerSocket}
+                        onChange={(e) => setTcoHypervisorPerSocket(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full pl-7 pr-14 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-sm font-mono text-white"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-[11px] font-mono">/sock</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <label htmlFor="tco-backup-storage" className="text-xs text-slate-300">
+                      <span className="font-semibold block">Backup storage support (PBS)</span>
+                      <span className="text-[11px] text-slate-500">Dedicated backup target &amp; support estimate</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs font-mono">$</span>
+                      <input
+                        id="tco-backup-storage"
+                        type="number"
+                        min="0"
+                        step="50"
+                        value={tcoBackupStorageAnnual}
+                        onChange={(e) => setTcoBackupStorageAnnual(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full pl-7 pr-12 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-sm font-mono text-white"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-[11px] font-mono">/yr</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400 flex items-start gap-3">
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    Default baseline figures are illustrative planning estimates (~${(TCO_DEFAULTS.firewallSupportAnnual + TCO_DEFAULTS.nodeCount * TCO_DEFAULTS.socketsPerNode * TCO_DEFAULTS.hypervisorPbsPerSocketAnnual + TCO_DEFAULTS.backupStorageSupportAnnual).toLocaleString()}/yr for a 3-node dual-socket cluster). Replace any line item with your actual vendor quote. Source: user-editable estimate.
+                  </span>
+                </div>
+              </div>
+
+              {/* Side-by-Side Annual TCO Output */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+                  <div className="p-5 rounded-2xl bg-gradient-to-b from-emerald-950/40 to-slate-950 border border-emerald-500/40">
+                    <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-emerald-400 mb-1">
+                      <span>EluvixOS Business</span>
+                      <span>{tco.nodeCount} × ${TCO_DEFAULTS.eluvixPerNodeAnnual}/yr</span>
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-3xl sm:text-4xl font-extrabold text-white font-mono">
+                        ${tco.eluvixAnnual.toLocaleString()}
+                      </span>
+                      <span className="text-xs text-slate-400 font-mono">/ year</span>
+                    </div>
+                    <div className="mt-2 text-xs text-slate-400">
+                      Converged firewall, hypervisor, and backup appliance licensing.
+                    </div>
+                  </div>
+
+                  <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-700">
+                    <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                      <span>OPNsense + PVE + PBS</span>
+                      <span>Editable Baseline</span>
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-3xl font-bold text-slate-200 font-mono">
+                        ${tco.baselineTotalAnnual.toLocaleString()}
+                      </span>
+                      <span className="text-xs text-slate-400 font-mono">/ year</span>
+                    </div>
+                    <div className="mt-3 pt-3 border-t border-slate-800 space-y-1.5 text-[11px] font-mono text-slate-400">
+                      <div className="flex justify-between">
+                        <span>Firewall support</span>
+                        <span>${tco.firewallSupportAnnual.toLocaleString()}/yr</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Hypervisor/PBS ({tco.totalSockets} sockets)</span>
+                        <span>${tco.baselineHypervisorAnnual.toLocaleString()}/yr</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Backup storage support</span>
+                        <span>${tco.backupStorageSupportAnnual.toLocaleString()}/yr</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 border border-cyan-500/30">
+                  {tco.baselineAdvantageDollars > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-xs font-mono uppercase tracking-wider text-amber-300">
+                        Custom Baseline Comparison
+                      </div>
+                      <div className="text-lg font-bold text-white font-mono">
+                        $0 annual savings
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        Your entered baseline quote is ${tco.baselineAdvantageDollars.toLocaleString()}/yr lower than EluvixOS Business licensing.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className="uppercase tracking-wider text-emerald-400">Estimated Annual Savings</span>
+                        <span className="text-emerald-300 font-bold">{tco.annualSavingsPercent}%</span>
+                      </div>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-3xl font-extrabold text-emerald-400 font-mono">
+                          ${tco.annualSavingsDollars.toLocaleString()}
+                        </span>
+                        <span className="text-xs text-slate-400 font-mono">/ year</span>
+                      </div>
+                      <div className="text-xs font-mono text-slate-400 pt-1 border-t border-slate-800/80 flex justify-between">
+                        <span>3-Year Cumulative Savings:</span>
+                        <span className="text-white font-semibold">${tco.threeYearSavingsDollars.toLocaleString()}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-5">
+                    <Link
+                      href="/#ecosystem"
+                      onClick={() => {
+                        trackMarketingCta({
+                          ctaName: "Explore EluvixOS Stack",
+                          location: "calculator_tco_result",
+                          targetUrl: "/#ecosystem",
+                          ctaType: "explore_api",
+                          metadata: {
+                            nodes: tco.nodeCount,
+                            eluvixAnnual: tco.eluvixAnnual,
+                            baselineAnnual: tco.baselineTotalAnnual,
+                            annualSavings: tco.annualSavingsDollars,
+                          },
+                        });
+                      }}
+                      className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20"
+                    >
+                      <span>Explore EluvixOS Stack</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             </div>

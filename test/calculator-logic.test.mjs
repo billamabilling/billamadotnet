@@ -1,5 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const CALCULATOR_FILE = path.resolve(process.cwd(), "components/Calculator.tsx");
 
 // Mirroring the Calculator constants and math for pure logic testing
 const BUYER_MODELS = [
@@ -107,5 +111,120 @@ describe("Calculator Mathematics & Guard Rails", () => {
     assert.ok(Number.isFinite(minRes.providerNetMonthly));
     assert.ok(Number.isFinite(maxRes.providerNetMonthly));
     assert.ok(maxRes.providerNetMonthly > minRes.providerNetMonthly);
+  });
+});
+
+// Mirroring the 3-Node Cluster Annual TCO constants and math
+const TCO_DEFAULTS = {
+  nodeCount: 3,
+  socketsPerNode: 2,
+  eluvixPerNodeAnnual: 249,
+  firewallSupportAnnual: 1069,
+  hypervisorPbsPerSocketAnnual: 720,
+  backupStorageSupportAnnual: 1452,
+};
+
+function calculateClusterTco(params) {
+  const nodeCount = Math.max(1, Math.floor(Number.isFinite(params.nodeCount) ? params.nodeCount : TCO_DEFAULTS.nodeCount));
+  const socketsPerNode = Math.max(1, Math.floor(Number.isFinite(params.socketsPerNode) ? params.socketsPerNode : TCO_DEFAULTS.socketsPerNode));
+  const eluvixPerNodeAnnual = Math.max(0, Number.isFinite(params.eluvixPerNodeAnnual) ? params.eluvixPerNodeAnnual : TCO_DEFAULTS.eluvixPerNodeAnnual);
+  const firewallSupportAnnual = Math.max(0, Number.isFinite(params.firewallSupportAnnual) ? params.firewallSupportAnnual : 0);
+  const hypervisorPbsPerSocketAnnual = Math.max(0, Number.isFinite(params.hypervisorPbsPerSocketAnnual) ? params.hypervisorPbsPerSocketAnnual : 0);
+  const backupStorageSupportAnnual = Math.max(0, Number.isFinite(params.backupStorageSupportAnnual) ? params.backupStorageSupportAnnual : 0);
+
+  const totalSockets = nodeCount * socketsPerNode;
+  const eluvixAnnual = nodeCount * eluvixPerNodeAnnual;
+  const baselineHypervisorAnnual = totalSockets * hypervisorPbsPerSocketAnnual;
+  const baselineTotalAnnual = firewallSupportAnnual + baselineHypervisorAnnual + backupStorageSupportAnnual;
+  const rawDelta = baselineTotalAnnual - eluvixAnnual;
+  const annualSavingsDollars = Math.max(0, rawDelta);
+  const baselineAdvantageDollars = rawDelta < 0 ? Math.abs(rawDelta) : 0;
+  const annualSavingsPercent =
+    baselineTotalAnnual > 0 && rawDelta > 0
+      ? Math.round((rawDelta / baselineTotalAnnual) * 100)
+      : 0;
+  const threeYearSavingsDollars = annualSavingsDollars * 3;
+
+  return {
+    nodeCount,
+    socketsPerNode,
+    totalSockets,
+    eluvixAnnual,
+    firewallSupportAnnual,
+    baselineHypervisorAnnual,
+    backupStorageSupportAnnual,
+    baselineTotalAnnual,
+    annualSavingsDollars,
+    baselineAdvantageDollars,
+    annualSavingsPercent,
+    threeYearSavingsDollars,
+  };
+}
+
+describe("3-Node Cluster Annual TCO Mathematics & Guard Rails", () => {
+  it("matches exact default TCO constants in Calculator.tsx", () => {
+    const src = fs.readFileSync(CALCULATOR_FILE, "utf-8");
+    assert.match(src, /nodeCount:\s*3,/);
+    assert.match(src, /socketsPerNode:\s*2,/);
+    assert.match(src, /eluvixPerNodeAnnual:\s*249,/);
+    assert.match(src, /firewallSupportAnnual:\s*1069,/);
+    assert.match(src, /hypervisorPbsPerSocketAnnual:\s*720,/);
+    assert.match(src, /backupStorageSupportAnnual:\s*1452,/);
+  });
+
+  it("computes exact default 3-node cluster comparison ($747 vs $6,841)", () => {
+    const res = calculateClusterTco(TCO_DEFAULTS);
+    assert.equal(res.nodeCount, 3);
+    assert.equal(res.totalSockets, 6);
+    assert.equal(res.eluvixAnnual, 747);
+    assert.equal(res.baselineHypervisorAnnual, 4320);
+    assert.equal(res.baselineTotalAnnual, 6841);
+    assert.equal(res.annualSavingsDollars, 6094);
+    assert.equal(res.baselineAdvantageDollars, 0);
+    assert.equal(res.annualSavingsPercent, 89);
+    assert.equal(res.threeYearSavingsDollars, 18282);
+  });
+
+  it("scales cleanly with editable node count and sockets per node", () => {
+    const fiveNodes = calculateClusterTco({
+      ...TCO_DEFAULTS,
+      nodeCount: 5,
+      socketsPerNode: 2,
+    });
+    assert.equal(fiveNodes.eluvixAnnual, 1245);
+    assert.equal(fiveNodes.totalSockets, 10);
+    assert.equal(fiveNodes.baselineHypervisorAnnual, 7200);
+    assert.equal(fiveNodes.baselineTotalAnnual, 1069 + 7200 + 1452);
+    assert.equal(fiveNodes.annualSavingsDollars, 9721 - 1245);
+  });
+
+  it("never produces negative savings or NaN% when buyer enters lower/zero baseline quotes", () => {
+    const zeroBaseline = calculateClusterTco({
+      ...TCO_DEFAULTS,
+      firewallSupportAnnual: 0,
+      hypervisorPbsPerSocketAnnual: 0,
+      backupStorageSupportAnnual: 0,
+    });
+    assert.equal(zeroBaseline.baselineTotalAnnual, 0);
+    assert.equal(zeroBaseline.annualSavingsDollars, 0, "Savings must be clamped to >= 0");
+    assert.equal(zeroBaseline.annualSavingsPercent, 0, "Percent savings must not be NaN or negative");
+    assert.equal(zeroBaseline.threeYearSavingsDollars, 0);
+    assert.equal(zeroBaseline.baselineAdvantageDollars, 747);
+
+    const negativeInputs = calculateClusterTco({
+      nodeCount: 0,
+      socketsPerNode: -2,
+      eluvixPerNodeAnnual: 249,
+      firewallSupportAnnual: -500,
+      hypervisorPbsPerSocketAnnual: -100,
+      backupStorageSupportAnnual: -200,
+    });
+    assert.equal(negativeInputs.nodeCount, 1);
+    assert.equal(negativeInputs.socketsPerNode, 1);
+    assert.equal(negativeInputs.baselineTotalAnnual, 0);
+    assert.equal(negativeInputs.annualSavingsDollars, 0);
+    assert.equal(Number.isNaN(negativeInputs.annualSavingsPercent), false);
+    assert.equal(negativeInputs.annualSavingsPercent, 0);
+    assert.equal(negativeInputs.baselineAdvantageDollars, 249);
   });
 });
