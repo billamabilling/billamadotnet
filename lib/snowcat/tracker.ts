@@ -276,7 +276,7 @@ export function trackCalculatorEngagement({
   estimatedCost,
   savingsOrYield,
 }: {
-  mode: "buyer" | "provider";
+  mode: "buyer" | "provider" | "tco";
   selectedId: string;
   volume: number;
   estimatedCost: number;
@@ -299,9 +299,16 @@ export function trackCalculatorEngagement({
       },
     ]);
 
+    const action =
+      mode === "buyer"
+        ? "calculate_token_savings"
+        : mode === "provider"
+          ? "calculate_gpu_yield"
+          : "calculate_cluster_tco";
+
     trackStructEvent({
       category: "sales_calculator",
-      action: mode === "buyer" ? "calculate_token_savings" : "calculate_gpu_yield",
+      action,
       label: selectedId,
       property: `vol:${volume}|cost:${Math.round(estimatedCost)}`,
       value: Math.round(savingsOrYield),

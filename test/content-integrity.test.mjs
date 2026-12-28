@@ -124,4 +124,21 @@ describe("Content & Route Integrity Tests", () => {
       `Found component links pointing to nonexistent element IDs: ${JSON.stringify(invalidLinks, null, 2)}`
     );
   });
+
+  it("verifies 3-Node Cluster Annual TCO tab has source-label hygiene and editable line items", () => {
+    const calcPath = path.join(COMPONENTS_DIR, "Calculator.tsx");
+    const calcContent = fs.readFileSync(calcPath, "utf-8");
+
+    assert.match(calcContent, /3-Node Cluster Annual TCO/, "Calculator must include the 3-Node Cluster Annual TCO tab");
+    assert.match(calcContent, /EluvixOS Business/, "Calculator must compare EluvixOS Business");
+    assert.match(calcContent, /OPNsense \+ Proxmox VE \+ PBS/, "Calculator must clearly label the baseline stack");
+    assert.match(calcContent, /Editable Estimate/i, "Baseline estimates must carry an explicit editable estimate badge");
+    assert.match(calcContent, /user-editable estimate/i, "Calculator must disclose source-label hygiene for estimates");
+    assert.match(calcContent, /id="tco-firewall-annual"/, "Firewall support line item must be user-editable");
+    assert.match(calcContent, /id="tco-hypervisor-socket"/, "Hypervisor/PBS per-socket line item must be user-editable");
+    assert.match(calcContent, /id="tco-backup-storage"/, "Backup storage support line item must be user-editable");
+    assert.match(calcContent, /id="tco-node-count"/, "Node count must be editable");
+    assert.match(calcContent, /replace any line item with your actual vendor quote/i, "Buyers must be invited to plug in their own quotes");
+    assert.doesNotMatch(calcContent, /guaranteed list price/i, "Must not claim editable estimates are guaranteed vendor list prices");
+  });
 });
